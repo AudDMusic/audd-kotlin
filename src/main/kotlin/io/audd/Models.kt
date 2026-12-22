@@ -25,18 +25,30 @@ internal val auddJson: Json = Json {
 }
 
 /**
- * Streaming providers reachable via the lis.tn `?<provider>` redirect helper
- * and (for the four with metadata blocks) directly from the response.
+ * The streaming services that `streamingUrl` has links for.
  *
- * `wireName` is the lower-snake-case identifier used in URL query params and
- * metadata-block keys.
+ * `wireName` is the service's name in the API, such as the key of its metadata
+ * block.
  */
 public enum class StreamingProvider(public val wireName: String) {
     SPOTIFY("spotify"),
     APPLE_MUSIC("apple_music"),
     DEEZER("deezer"),
+
+    @Deprecated("Napster has shut down: there are no links to it.")
     NAPSTER("napster"),
     YOUTUBE("youtube"),
+    ;
+
+    /** What to add to a lis.tn link to be redirected to the service, or null if there is no redirect. */
+    internal val lisTnKey: String?
+        get() = when (this) {
+            SPOTIFY -> "spotify"
+            APPLE_MUSIC -> "apple"
+            DEEZER -> "deezer"
+            YOUTUBE -> "youtube"
+            else -> null
+        }
 }
 
 @Serializable
@@ -56,10 +68,10 @@ public data class MusicBrainzEntry(
  *
  * For exhaustive `when` pattern-matching, project to [RecognitionMatch].
  *
- * The four metadata blocks ([appleMusic], [spotify], [deezer], [napster]) are
- * exposed as `Map<String, JsonElement>?` so the SDK stays forward-compatible
- * with new keys the AudD/provider APIs add. Use [streamingUrl] / [previewUrl]
- * for the common lookups, or read the keys directly via the maps.
+ * The metadata blocks ([appleMusic], [spotify], [deezer]) are exposed as
+ * `Map<String, JsonElement>?` so the SDK stays forward-compatible with new
+ * keys the AudD/provider APIs add. Use [streamingUrl] / [previewUrl] for the
+ * common lookups, or read the keys directly via the maps.
  */
 @Serializable
 public data class RecognitionResult(
@@ -76,6 +88,7 @@ public data class RecognitionResult(
     @SerialName("apple_music") val appleMusic: Map<String, JsonElement>? = null,
     val spotify: Map<String, JsonElement>? = null,
     val deezer: Map<String, JsonElement>? = null,
+    @Deprecated("Napster has shut down, and the API no longer returns its data.")
     val napster: Map<String, JsonElement>? = null,
     val musicbrainz: List<MusicBrainzEntry>? = null,
 ) {
@@ -106,7 +119,7 @@ public data class RecognitionResult(
      * AudD's image endpoint exists. YouTube and other hosts return `null`.
      */
     public val thumbnailUrl: String?
-        get() = lisTnStreamingUrl(songLink, "thumb")
+        get() = lisTnUrl(songLink, "thumb")
 
     /**
      * Direct or redirect URL for a streaming provider, with smart fallback.
@@ -114,10 +127,10 @@ public data class RecognitionResult(
      * Resolution order:
      * 1. **Direct URL from the metadata block** when the user requested that
      *    provider via `return=` (e.g. `apple_music["url"]`,
-     *    `spotify["external_urls"]["spotify"]`, `deezer["link"]`,
-     *    `napster["href"]`). Direct = no redirect, faster for clients.
-     * 2. **lis.tn redirect** `"$songLink?$provider"` when [songLink] is a
-     *    lis.tn URL. Works regardless of whether `return=` was set.
+     *    `spotify["external_urls"]["spotify"]`, `deezer["link"]`). Direct = no
+     *    redirect, faster for clients.
+     * 2. **lis.tn redirect**, such as `"$songLink?spotify"`, when [songLink] is
+     *    a lis.tn URL. Works regardless of whether `return=` was set.
      * 3. `null` when neither path resolves.
      *
      * `StreamingProvider.YOUTUBE` has only the lis.tn-redirect path.
@@ -125,7 +138,7 @@ public data class RecognitionResult(
     public fun streamingUrl(provider: StreamingProvider): String? {
         val direct = directStreamingUrl(provider)
         if (direct != null) return direct
-        return lisTnStreamingUrl(songLink, provider.wireName)
+        return lisTnUrl(songLink, provider.lisTnKey)
     }
 
     private fun directStreamingUrl(provider: StreamingProvider): String? = when (provider) {
@@ -135,9 +148,8 @@ public data class RecognitionResult(
             stringField(ext, "spotify") ?: stringField(sp, "uri")
         }
         StreamingProvider.DEEZER -> deezer?.let { stringField(it, "link") }
-        StreamingProvider.NAPSTER -> napster?.let { stringField(it, "href") }
         // YouTube has no metadata block — only the lis.tn redirect path.
-        StreamingProvider.YOUTUBE -> null
+        else -> null
     }
 
     /**
@@ -247,7 +259,7 @@ public data class EnterpriseMatch(
 
     /** Cover-art URL for `lis.tn`-hosted song_links, else `null`. */
     public val thumbnailUrl: String?
-        get() = lisTnStreamingUrl(songLink, "thumb")
+        get() = lisTnUrl(songLink, "thumb")
 
     /**
      * lis.tn redirect URL for the given streaming provider.
@@ -256,13 +268,13 @@ public data class EnterpriseMatch(
      * lis.tn redirect. Returns `null` when [songLink] is missing or off-host.
      */
     public fun streamingUrl(provider: StreamingProvider): String? =
-        lisTnStreamingUrl(songLink, provider.wireName)
+        lisTnUrl(songLink, provider.lisTnKey)
 
     /** All providers' lis.tn redirect URLs. Empty when [songLink] is non-lis.tn. */
     public fun streamingUrls(): Map<StreamingProvider, String> {
         val out = LinkedHashMap<StreamingProvider, String>()
         for (p in StreamingProvider.values()) {
-            val url = lisTnStreamingUrl(songLink, p.wireName)
+            val url = streamingUrl(p)
             if (url != null) out[p] = url
         }
         return out
@@ -288,6 +300,9 @@ public data class Stream(
  *
  * Almost every match has exactly one song; rare extras live on
  * [StreamCallbackMatch.alternatives].
+ *
+ * [audioId] is set only on a song from your custom catalog: the `audio_id` you
+ * added it with.
  */
 @Serializable
 public data class StreamCallbackSong(
@@ -303,8 +318,10 @@ public data class StreamCallbackSong(
     @SerialName("apple_music") val appleMusic: Map<String, JsonElement>? = null,
     val spotify: Map<String, JsonElement>? = null,
     val deezer: Map<String, JsonElement>? = null,
+    @Deprecated("Napster has shut down, and the API no longer returns its data.")
     val napster: Map<String, JsonElement>? = null,
     val musicbrainz: List<MusicBrainzEntry>? = null,
+    @SerialName("audio_id") val audioId: Long? = null,
 ) {
     /**
      * Server-side fields outside the typed surface. See [RecognitionResult.extras]
@@ -315,9 +332,10 @@ public data class StreamCallbackSong(
 }
 
 /**
- * One recognition event from a stream callback or longpoll.
+ * One recognition event from a stream callback or longpoll: one play of a song.
  *
- * Carries the top match in [song]; [alternatives] holds rare extra candidates.
+ * Carries the top match in [song]; [alternatives] holds rare extra candidates
+ * for the same play.
  * Alternatives may have a different [StreamCallbackSong.artist] /
  * [StreamCallbackSong.title] from the top song — this happens with variant
  * catalog releases (e.g. clean / explicit / single-version / album-version
@@ -400,13 +418,13 @@ public data class LyricsResult(
 
 // ---- internal helpers shared by streaming-URL helpers ----
 
-/** Append `?<param>` (or `&<param>`) to [songLink] only if it's a lis.tn URL. */
-internal fun lisTnStreamingUrl(songLink: String?, param: String): String? {
-    if (songLink.isNullOrEmpty()) return null
+/** Append `?<key>` (or `&<key>`) to [songLink] if it's a lis.tn URL. Null for any other link, and without a key. */
+internal fun lisTnUrl(songLink: String?, key: String?): String? {
+    if (songLink.isNullOrEmpty() || key == null) return null
     val parsed = runCatching { URI(songLink) }.getOrNull() ?: return null
     if (parsed.host != "lis.tn") return null
     val sep = if (parsed.query.isNullOrEmpty()) "?" else "&"
-    return "$songLink${sep}$param"
+    return "$songLink${sep}$key"
 }
 
 /** Read a string field from a metadata-block map, returning null on missing or non-string. */

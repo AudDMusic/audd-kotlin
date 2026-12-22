@@ -1,10 +1,9 @@
 package io.audd
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -31,22 +30,22 @@ public fun deriveLongpollCategory(apiToken: String, radioId: Long): String {
  * returned on success.
  *
  * Recognition callbacks have an outer `result` block; notification callbacks
- * have an outer `notification` block; the discrimination is by-key.
+ * have an outer `notification` block; the discrimination is by-key. A body with
+ * neither throws an [AudDSerializationException].
  */
 public fun parseCallback(body: JsonObject): CallbackEvent {
     val notif = body["notification"]
     if (notif is JsonObject) {
+        // The `time` field lives on the envelope, not in the notification block.
+        val fields = JsonObject(body.filterKeys { it == "time" } + notif)
         // A successful notification callback must never throw on a wrong-typed
         // field — degrade the offending field to null.
-        val parsed = decodeObjectLeniently(StreamCallbackNotification.serializer(), notif)
-        // The outer `time` field lives on the envelope, not the notification block.
-        val outerTime = body["time"]?.jsonPrimitive?.intOrNull
-        val final = if (outerTime != null && parsed.time == null) parsed.copy(time = outerTime) else parsed
-        final.rawResponse = body
+        val parsed = decodeObjectLeniently(StreamCallbackNotification.serializer(), fields)
+        parsed.rawResponse = body
         // Notification extras: anything in the inner `notification` block we
         // didn't already type. Cheap enough to extract here.
-        final.extras = notif.filterKeys { it !in NOTIFICATION_KNOWN_KEYS }
-        return CallbackEvent.Notification(final)
+        parsed.extras = notif.filterKeys { it !in NOTIFICATION_KNOWN_KEYS }
+        return CallbackEvent.Notification(parsed)
     }
     val resultEl = body["result"]
     if (resultEl is JsonObject) {
@@ -68,20 +67,25 @@ public fun parseCallback(body: ByteArray): CallbackEvent =
 /**
  * Convenience overload: parse a raw string callback body.
  */
-public fun parseCallback(body: String): CallbackEvent {
-    val element = try {
-        auddJson.parseToJsonElement(body)
-    } catch (e: SerializationException) {
-        throw AudDSerializationException(
-            "callback body is not valid JSON: ${e.message}",
-            rawText = body,
-            cause = e,
-        )
-    }
-    val obj = element as? JsonObject
-        ?: throw AudDSerializationException("callback body is not a JSON object", rawText = body)
-    return parseCallback(obj)
+public fun parseCallback(body: String): CallbackEvent = try {
+    parseCallback(
+        auddJson.parseToJsonElement(body) as? JsonObject
+            ?: throw AudDSerializationException("callback body is not a JSON object", rawText = body),
+    )
+} catch (e: SerializationException) {
+    throw AudDSerializationException("callback body is not valid JSON: ${e.message}", rawText = body, cause = e)
+} catch (e: StackOverflowError) {
+    // The JSON parser has no limit for nested arrays.
+    throw AudDSerializationException("callback body is nested too deeply", rawText = body, cause = e)
 }
+
+/** The fields of a callback's `result` block next to its `results`. */
+@Serializable
+private class MatchFields(
+    @SerialName("radio_id") val radioId: Long? = null,
+    val timestamp: String? = null,
+    @SerialName("play_length") val playLength: Int? = null,
+)
 
 /**
  * Decode a `result` block into a [StreamCallbackMatch]. The block's `results`
@@ -91,9 +95,7 @@ public fun parseCallback(body: String): CallbackEvent {
 private fun parseMatch(resultEl: JsonObject, fullBody: JsonObject): StreamCallbackMatch {
     // A successful callback must never throw because a field is absent or the
     // wrong type. Missing radio_id → null; missing/empty results → song = null.
-    val radioId = resultEl["radio_id"]?.jsonPrimitive?.let { it.intOrNull?.toLong() ?: it.toString().toLongOrNull() }
-    val timestamp = resultEl["timestamp"]?.jsonPrimitive?.contentOrNullSafe()
-    val playLength = resultEl["play_length"]?.jsonPrimitive?.intOrNull
+    val fields = decodeObjectLeniently(MatchFields.serializer(), resultEl)
     val resultsEl: List<kotlinx.serialization.json.JsonElement> =
         resultEl["results"] as? kotlinx.serialization.json.JsonArray ?: emptyList()
     // Decode each candidate; skip non-object entries, and degrade any
@@ -107,9 +109,9 @@ private fun parseMatch(resultEl: JsonObject, fullBody: JsonObject): StreamCallba
         parsed
     }
     val match = StreamCallbackMatch(
-        radioId = radioId,
-        timestamp = timestamp,
-        playLength = playLength,
+        radioId = fields.radioId,
+        timestamp = fields.timestamp,
+        playLength = fields.playLength,
         song = songs.firstOrNull(),
         alternatives = if (songs.size > 1) songs.subList(1, songs.size) else emptyList(),
     )
@@ -118,15 +120,12 @@ private fun parseMatch(resultEl: JsonObject, fullBody: JsonObject): StreamCallba
     return match
 }
 
-private fun kotlinx.serialization.json.JsonPrimitive.contentOrNullSafe(): String? =
-    if (this is kotlinx.serialization.json.JsonNull) null else content
-
 private val STREAM_CALLBACK_MATCH_KNOWN_KEYS: Set<String> = setOf(
     "radio_id", "timestamp", "play_length", "results",
 )
 
 private val STREAM_CALLBACK_SONG_KNOWN_KEYS: Set<String> = setOf(
-    "artist", "title", "score", "album", "release_date", "label", "song_link",
+    "audio_id", "artist", "title", "score", "album", "release_date", "label", "song_link",
     "isrc", "upc", "apple_music", "spotify", "deezer", "napster", "musicbrainz",
 )
 

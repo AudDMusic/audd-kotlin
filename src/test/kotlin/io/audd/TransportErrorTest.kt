@@ -53,6 +53,32 @@ class TransportErrorTest {
         }
     }
 
+    /** What the CIO engine throws when a host name can't be resolved: on a computer without a network, for example. */
+    @Test
+    fun `a host name that can't be resolved is tried again, because nothing was sent`(): Unit = runBlocking {
+        val attempts = AtomicInteger()
+        val mock = MockEngine {
+            attempts.incrementAndGet()
+            throw java.nio.channels.UnresolvedAddressException()
+        }
+        AudD(apiToken = token, maxRetries = 3, backoffFactor = 0.0, engine = mock).use { audd ->
+            val calls = listOf<suspend () -> Unit>(
+                { audd.recognize("https://audd.tech/example.mp3") },
+                { audd.streams.add("https://example.com/a.mp3", radioId = 1) },
+                { audd.streams.list() },
+            )
+            for (call in calls) {
+                attempts.set(0)
+                val thrown = runCatching { call() }.exceptionOrNull()
+                assertTrue(thrown is AudDConnectionException, "got $thrown")
+                assertEquals(3, attempts.get())
+            }
+            attempts.set(0)
+            runCatching { audd.customCatalog.add(1, Source.Url("https://example.com/a.mp3")) }
+            assertEquals(1, attempts.get())
+        }
+    }
+
     @Test
     fun `withTimeout cancels recognize with TimeoutCancellationException`(): Unit = runBlocking {
         val mock = MockEngine {

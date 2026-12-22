@@ -12,10 +12,10 @@ The API itself is so simple that it can easily be used even without an SDK: [doc
 ## Quickstart
 
 ```kotlin
-implementation("io.audd:audd-kotlin:1.6.1")
+implementation("io.audd:audd-kotlin:1.7.0")
 ```
 
-Get your API token at [dashboard.audd.io](https://dashboard.audd.io).
+Get your API token at [dashboard.audd.io](https://dashboard.audd.io). The first 300 requests are free.
 
 Recognize from a URL:
 
@@ -211,24 +211,26 @@ val audd = AudD(
 )
 ```
 
-**Timeouts.** Default Ktor timeouts are 30s connect / 60s read for standard endpoints, and 30s connect / 1 hour read for the enterprise endpoint. A longpoll request gets its `timeoutSeconds` plus 15 seconds when that is longer. Inject your own `HttpClient` or `HttpClientEngine` to override.
+**Timeouts.** One attempt may take up to 60 seconds, or up to 1 hour for the enterprise endpoint, with up to 30 seconds of it to connect. A longpoll request gets its `timeoutSeconds` plus 15 seconds when that is longer. Inject your own `HttpClient` or `HttpClientEngine` to override.
 
 **Retries.** Calls are classified by cost and retried accordingly:
 
-| Class         | Endpoints                                                 | Retried on                                               |
-|---------------|-----------------------------------------------------------|----------------------------------------------------------|
-| `RECOGNITION` | `recognize`, `recognizeEnterprise`, `advanced.*`          | network errors and 5xx **before** the upload reaches the server |
-| `READ`        | `streams.list`, `streams.getCallbackUrl`, longpoll        | network errors and 5xx                                   |
-| `MUTATING`    | `streams.setCallbackUrl`, `streams.add`, `streams.delete` | pre-upload connection errors only (server-idempotent on `radio_id`) |
-| `CRITICAL`    | `customCatalog.add`                                       | never — exactly one attempt                              |
+| Class         | Endpoints                                                 | Retried                                       |
+|---------------|-----------------------------------------------------------|-----------------------------------------------|
+| `RECOGNITION` | `recognize`, `recognizeEnterprise`, `advanced.*`          | when no connection could be made, after a 5xx |
+| `READ`        | `streams.list`, `streams.getCallbackUrl`, longpoll        | after any network error and a 5xx             |
+| `MUTATING`    | `streams.setCallbackUrl`, `streams.add`, `streams.delete` | when no connection could be made              |
+| `CRITICAL`    | `customCatalog.add`                                       | never — exactly one attempt                   |
 
-`RECOGNITION` will not double-bill your account: once the server has accepted bytes, a 5xx after that is surfaced rather than retried. `customCatalog.add` uses the `CRITICAL` class: it is never retried automatically, so check the error before sending it again (an upload to an `audioId` that already holds a song replaces it).
+A 5xx arrives after the upload, so each retry of a recognition sends the audio again: with `maxRetries = 1`, every call is sent once. After a timeout, or when the connection breaks after the upload, a recognition isn't sent again, because the server may already have the audio. `customCatalog.add` uses the `CRITICAL` class: it is never retried automatically, so check the error before sending it again (an upload to an `audioId` that already holds a song replaces it).
 
 `maxRetries` counts attempts, the first one included: `maxRetries = 1` (or `0`) sends each call once.
 
 **Custom HTTP client.** The SDK is built on Ktor 3. Pass `engine = ` (`HttpClientEngine`) or `httpClient = ` (a fully-configured `HttpClient`) to plug in proxies, mTLS, custom transports, or shared connection pools.
 
 **Inspection.** Pass `onEvent = ` to receive an immutable `AudDEvent` for every request / response / exception — useful for metrics, tracing, or dropping a `requestId` into your logs. Events never carry the api_token or request bytes; exceptions raised from the hook are swallowed so observability can't break the request path.
+
+**Deprecated parameters.** A request that uses one is answered as before, and the SDK logs the API's message about it as a warning (SLF4J). Pass `onDeprecation = ` to receive the message instead.
 
 A single `AudD` instance is safe to share across coroutines — construct it once at startup and reuse it. Always `close()` (or use `use { }`) to release the underlying HTTP transports.
 
@@ -245,30 +247,28 @@ for (stream in audd.streams.list()) {
 }
 ```
 
-Inside your webhook handler, parse the request body into a typed result:
+In your callback receiver, parse the body of each POST:
 
 ```kotlin
+import io.audd.AudDSerializationException
 import io.audd.CallbackEvent
 import io.audd.parseCallback
 
-// `bodyBytes: ByteArray` is the raw POST body — this works from any HTTP
-// server framework (ktor-server, Spring, Javalin, vert.x, whatever).
-when (val parsed = parseCallback(bodyBytes)) {
-    is CallbackEvent.Match -> {
-        val m = parsed.match
-        println("matched: ${m.song?.artist} — ${m.song?.title} score=${m.song?.score}")
-        for (alt in m.alternatives) {
-            // Rare. Variant catalog releases (clean / explicit / single vs album)
-            // can land here with a different artist or title.
-            println("  alt: ${alt.artist} — ${alt.title}")
+fun onCallback(body: ByteArray) {
+    try {
+        when (val event = parseCallback(body)) {
+            is CallbackEvent.Match -> println("${event.match.song?.artist} — ${event.match.song?.title}")
+            is CallbackEvent.Notification -> println("notification: ${event.notification.notificationMessage}")
         }
-    }
-    is CallbackEvent.Notification -> {
-        val n = parsed.notification
-        println("notification radio=${n.radioId} code=${n.notificationCode}: ${n.notificationMessage}")
+    } catch (e: AudDSerializationException) {
+        println("not a callback: ${e.message}")
     }
 }
 ```
+
+Answer `200 OK` to every POST on the callback path, and log a body you can't read: a callback that gets another status is [put in a queue and sent again](https://docs.audd.io/streams#using-callbacks).
+
+A match is one play of a song. `match.song` is the top match; `match.alternatives` can have other candidates for the same play, sometimes with a different artist or title.
 
 `parseCallback` accepts `ByteArray`, `String`, or an already-parsed `JsonObject` — pick whichever your framework hands you.
 
@@ -277,21 +277,18 @@ when (val parsed = parseCallback(bodyBytes)) {
 **Ktor**:
 
 ```kotlin
-import io.ktor.server.application.*
-import io.ktor.server.request.*
-import io.ktor.server.response.*
-import io.ktor.server.routing.*
-import io.audd.CallbackEvent
-import io.audd.parseCallback
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
 
 fun Application.auddRoutes() {
     routing {
-        post("/audd/callback") {
-            when (val ev = parseCallback(call.receive<ByteArray>())) {
-                is CallbackEvent.Match        -> log.info("${ev.match.song?.artist} — ${ev.match.song?.title}")
-                is CallbackEvent.Notification -> log.info(ev.notification.notificationMessage)
-            }
-            call.respond(io.ktor.http.HttpStatusCode.OK)
+        post("/audd-callback") {
+            onCallback(call.receive<ByteArray>())
+            call.respond(HttpStatusCode.OK)
         }
     }
 }
@@ -300,18 +297,15 @@ fun Application.auddRoutes() {
 **Spring Boot** (`@RestController`):
 
 ```kotlin
-import org.springframework.web.bind.annotation.*
-import io.audd.CallbackEvent
-import io.audd.parseCallback
+import java.io.InputStream
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RestController
 
 @RestController
 class AudDCallbackController {
-    @PostMapping("/audd/callback")
-    fun handle(@RequestBody body: ByteArray): String {
-        when (val ev = parseCallback(body)) {
-            is CallbackEvent.Match        -> { /* persist ev.match */ }
-            is CallbackEvent.Notification -> { /* log ev.notification */ }
-        }
+    @PostMapping("/audd-callback")
+    fun handle(body: InputStream): String {
+        onCallback(body.readBytes())
         return "ok"
     }
 }
@@ -321,13 +315,12 @@ class AudDCallbackController {
 
 ```kotlin
 import io.javalin.Javalin
-import io.audd.parseCallback
 
-Javalin.create().post("/audd/callback") { ctx ->
-    val ev = parseCallback(ctx.bodyAsBytes())
-    // handle ev as above
-    ctx.result("ok")
-}.start(8080)
+fun main() {
+    Javalin.create { config ->
+        config.routes.post("/audd-callback") { ctx -> onCallback(ctx.bodyAsBytes()) }
+    }.start(8080)
+}
 ```
 
 ### Longpoll

@@ -39,7 +39,7 @@ class StreamingUrlTest {
         assertNotNull(spot)
         assertTrue(spot!!.contains("open.spotify.com"))
 
-        // lis.tn fallback (deezer/napster/youtube absent → fall back to song_link?provider).
+        // lis.tn fallback (deezer/youtube absent → fall back to song_link?provider).
         val deezer = recognition.streamingUrl(StreamingProvider.DEEZER)
         assertEquals("https://lis.tn/NbkVb?deezer", deezer)
 
@@ -47,7 +47,7 @@ class StreamingUrlTest {
         assertEquals("https://lis.tn/NbkVb?youtube", youtube)
 
         val all = recognition.streamingUrls()
-        assertEquals(5, all.size)
+        assertEquals(4, all.size)
 
         // previewUrl pulls from apple_music.previews[0].url.
         val preview = recognition.previewUrl()
@@ -64,19 +64,39 @@ class StreamingUrlTest {
         assertNull(rec.thumbnailUrl)
     }
 
+    /** The links lis.tn redirects; its key for Apple Music is "apple", not "apple_music". */
+    private fun redirects(songLink: String) = mapOf(
+        StreamingProvider.SPOTIFY to "$songLink?spotify",
+        StreamingProvider.APPLE_MUSIC to "$songLink?apple",
+        StreamingProvider.DEEZER to "$songLink?deezer",
+        StreamingProvider.YOUTUBE to "$songLink?youtube",
+    )
+
+    @Test
+    fun `recognize without metadata links to every provider through lis_tn`() {
+        val rec = RecognitionResult(songLink = "https://lis.tn/abcDEF")
+        assertEquals(redirects("https://lis.tn/abcDEF"), rec.streamingUrls())
+        assertEquals("https://lis.tn/abcDEF?apple", rec.streamingUrl(StreamingProvider.APPLE_MUSIC))
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `there is no link to Napster`() {
+        val block = json.parseToJsonElement("""{"href":"https://api.napster.com/v2.2/tracks/x"}""").jsonObject
+        val rec = RecognitionResult(songLink = "https://lis.tn/abcDEF", napster = block)
+        assertNull(rec.streamingUrl(StreamingProvider.NAPSTER))
+        assertNull(EnterpriseMatch(songLink = "https://lis.tn/abcDEF").streamingUrl(StreamingProvider.NAPSTER))
+    }
+
     @Test
     fun `enterprise streamingUrl is lis_tn-only`() {
-        // EnterpriseMatch with a lis.tn song_link → all five providers resolve.
+        // EnterpriseMatch with a lis.tn song_link → all four providers resolve.
         val withLisTn = EnterpriseMatch(
             score = 100,
             timecode = "00:00",
             songLink = "https://lis.tn/abcDEF",
         )
-        val urls = withLisTn.streamingUrls()
-        assertEquals(5, urls.size)
-        for (p in StreamingProvider.values()) {
-            assertNotNull(withLisTn.streamingUrl(p))
-        }
+        assertEquals(redirects("https://lis.tn/abcDEF"), withLisTn.streamingUrls())
         assertEquals("https://lis.tn/abcDEF?spotify", withLisTn.streamingUrl(StreamingProvider.SPOTIFY))
 
         // Non-lis.tn song_link → empty.

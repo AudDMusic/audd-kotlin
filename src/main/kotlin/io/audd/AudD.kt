@@ -47,7 +47,8 @@ import java.util.concurrent.atomic.AtomicReference
  *   total number of attempts per call, the first one included. `1` (or `0`)
  *   means a single attempt with no retries.
  * @property backoffFactor base for exponential backoff in seconds.
- * @property onDeprecation hook for code-51 deprecation warnings — defaults to
+ * @property onDeprecation gets the API's message when a request used a
+ *   deprecated parameter (code 51); the request is still answered. Defaults to
  *   logging via SLF4J (`io.audd.AudD`). Override to capture or silence.
  */
 public class AudD(
@@ -131,7 +132,7 @@ public class AudD(
      *
      * @param source one of [Source.Url], [Source.FilePath], [Source.Bytes], [Source.Stream].
      * @param returnMetadata additional metadata providers — `"apple_music"`, `"spotify"`,
-     *   `"deezer"`, `"napster"`, `"musicbrainz"`, `"lyrics"`, `"timecode"`, or
+     *   `"deezer"`, `"musicbrainz"`, `"lyrics"`, `"timecode"`, or
      *   a comma-separated combination.
      * @param market two-letter market hint (e.g. `"us"`).
      * @param extraParameters additional form fields the typed params don't cover.

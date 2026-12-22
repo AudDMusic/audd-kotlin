@@ -10,14 +10,22 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 internal const val DEPRECATED_PARAMS_CODE = 51
 internal const val HTTP_CLIENT_ERROR_FLOOR = 400
 
 /** Hook so a caller can capture deprecation warnings (default: SLF4J logger.warn). */
 public typealias DeprecationCallback = (String) -> Unit
+
+/** The value of [key] if it is a string, a number, a boolean or null; null for an object, an array or a missing key. */
+internal fun JsonObject.primitive(key: String): JsonPrimitive? = get(key) as? JsonPrimitive
+
+/** The message of an `error` or `warning` [block] whose code is the one for a deprecated parameter, else null. */
+private fun deprecationMessage(block: JsonElement?): String? {
+    val fields = block as? JsonObject ?: return null
+    if (fields.primitive("error_code")?.intOrNull != DEPRECATED_PARAMS_CODE) return null
+    return fields.primitive("error_message")?.contentOrNull ?: "Deprecated parameter used"
+}
 
 /**
  * Inspect a response, raise typed errors for obvious failures, else return the body.
@@ -27,7 +35,8 @@ public typealias DeprecationCallback = (String) -> Unit
  * - 2xx with non-JSON body → AudDSerializationException
  * - status=error with code-51 + result → emit deprecation warning, strip error, fall through
  * - status=error otherwise → throw typed exception
- * - status=success or now-error-stripped → return body
+ * - status=success or now-error-stripped → return body; the message of a
+ *   code-51 `warning` in it goes to [onDeprecation]
  */
 internal fun decodeOrThrow(
     httpStatus: Int,
@@ -58,9 +67,12 @@ internal fun decodeOrThrow(
     }
 
     val (rewritten, _) = maybeStripDeprecation(body, onDeprecation)
-    when (rewritten["status"]?.jsonPrimitive?.contentOrNull) {
+    when (rewritten.primitive("status")?.contentOrNull) {
         "error" -> raiseFromErrorResponse(rewritten, httpStatus, requestId, customCatalogContext = false)
-        "success" -> return rewritten
+        "success" -> {
+            deprecationMessage(rewritten["warning"])?.let(onDeprecation)
+            return rewritten
+        }
         else -> throw AudDServerException(
             errorCode = 0,
             serverMessage = "Unexpected response status: ${rewritten["status"]}",
@@ -75,13 +87,10 @@ internal fun maybeStripDeprecation(
     body: JsonObject,
     onDeprecation: DeprecationCallback,
 ): Pair<JsonObject, Boolean> {
-    val err = body["error"] as? JsonObject ?: return body to false
-    val code = err["error_code"]?.jsonPrimitive?.intOrNull ?: return body to false
-    if (code != DEPRECATED_PARAMS_CODE) return body to false
+    val message = deprecationMessage(body["error"]) ?: return body to false
     val result = body["result"] ?: return body to false
     if (result is kotlinx.serialization.json.JsonNull) return body to false
 
-    val message = err["error_message"]?.jsonPrimitive?.contentOrNull ?: "Deprecated parameter used"
     onDeprecation(message)
 
     val rewritten = body.toMutableMap().apply {
@@ -343,9 +352,12 @@ internal fun decodeEnterprise(
                 decodeObjectLeniently(EnterpriseMatch.serializer(), rawSong)
             }.getOrNull() ?: continue
             val anchored = if (base != null) {
+                // Whole milliseconds, divided once: 24 + 9.02 is 33.019999999999996,
+                // 33020 / 1000 is 33.02.
+                val baseMillis = Math.round(base * 1000.0)
                 song.copy(
-                    startSeconds = base + (song.startOffset ?: 0.0) / 1000.0,
-                    endSeconds = base + (song.endOffset ?: 0.0) / 1000.0,
+                    startSeconds = (baseMillis + (song.startOffset ?: 0.0)) / 1000.0,
+                    endSeconds = (baseMillis + (song.endOffset ?: 0.0)) / 1000.0,
                 )
             } else {
                 song
@@ -383,7 +395,7 @@ internal fun decodeSuccess(
         }
         throw AudDSerializationException("Unparseable response", rawText = rawBody)
     }
-    when (body["status"]?.jsonPrimitive?.contentOrNull) {
+    when (body.primitive("status")?.contentOrNull) {
         "error" -> raiseFromErrorResponse(body, httpStatus, requestId, customCatalogContext = customCatalogContext)
         "success" -> return body["result"]
         else -> throw AudDServerException(

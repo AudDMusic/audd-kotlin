@@ -57,15 +57,19 @@ internal fun shouldRetryException(exc: Throwable, retryClass: RetryClass): Boole
 
 // Ktor's ConnectTimeoutException extends java.net.ConnectException and its
 // SocketTimeoutException extends java.net.SocketTimeoutException, so the
-// java.net types cover them on every Ktor version.
+// java.net types cover them on every Ktor version. For a host name that can't
+// be resolved, the CIO engine throws UnresolvedAddressException, which is no
+// IOException.
 internal fun isConnectionError(exc: Throwable): Boolean =
     exc is IOException ||
+        exc is java.nio.channels.UnresolvedAddressException ||
         exc is java.net.SocketTimeoutException ||
         exc is java.net.ConnectException ||
         exc is java.net.UnknownHostException
 
 internal fun isPreUploadConnectionError(exc: Throwable): Boolean =
     exc is java.net.ConnectException ||
+        exc is java.nio.channels.UnresolvedAddressException ||
         exc is java.net.UnknownHostException
 
 internal fun backoffDelayMillis(attempt: Int, policy: RetryPolicy): Long {

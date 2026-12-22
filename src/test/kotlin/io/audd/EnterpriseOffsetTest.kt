@@ -63,6 +63,15 @@ class EnterpriseOffsetTest {
         assertNull(floating.endSeconds, "no chunk offset → endSeconds stays null")
     }
 
+    /** 24 + 9020 / 1000 is 33.019999999999996 in floating point. */
+    @Test
+    fun `positions are exact to the millisecond`() {
+        val body = """{"status":"success","result":[{"offset":"00:24","songs":[{"start_offset":9020,"end_offset":9980}]}]}"""
+        val match = decodeEnterprise(200, body, null) { }.single()
+        assertEquals(33.02, match.startSeconds)
+        assertEquals(33.98, match.endSeconds)
+    }
+
     @Test
     fun `chunk offset present but song has no fragment offsets defaults to the anchor`() {
         val body = """

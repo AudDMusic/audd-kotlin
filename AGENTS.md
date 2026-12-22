@@ -50,7 +50,7 @@ The build compiles with a JDK 21 toolchain for JVM 11, Kotlin language and API v
 - `recognize` returns `null` when the request succeeded and no song matched. That is not an error.
 - Type names use `AudD` casing (`AudD`, `AudDException`, `AudDEvent`), never `Audd`.
 - Models keep `extras` for server fields outside the typed surface; calls take `extraParameters` for form fields the typed parameters don't cover.
-- Retries follow the classes in the README's Configuration section: `RECOGNITION` calls aren't retried once the server has accepted the bytes, and `customCatalog.add` (`CRITICAL`) is never retried.
+- Retries follow the classes in the README's Configuration section: `RECOGNITION` calls are retried only when no connection could be made and after a 5xx, and `customCatalog.add` (`CRITICAL`) is never retried.
 - `onEvent` events never carry the API token or the request bytes.
 - README.md is the full reference. Update it when the public API changes.
 - The version is in `build.gradle.kts` and `UserAgent.kt`. Pushing a `v*` tag runs `.github/workflows/release.yml`, which publishes to Maven Central. Don't tag or publish unless asked.
@@ -58,7 +58,7 @@ The build compiles with a JDK 21 toolchain for JVM 11, Kotlin language and API v
 ## Using this SDK in another project
 
 ```kotlin
-implementation("io.audd:audd-kotlin:1.6.1")
+implementation("io.audd:audd-kotlin:1.7.0")
 ```
 
 From the README:

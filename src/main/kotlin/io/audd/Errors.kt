@@ -4,8 +4,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Sealed exception hierarchy for the AudD SDK.
@@ -224,12 +222,12 @@ internal fun errorFromResponse(
     customCatalogContext: Boolean = false,
 ): AudDApiException {
     val err = body["error"]?.let { it as? JsonObject } ?: JsonObject(emptyMap())
-    val code = err["error_code"]?.jsonPrimitive?.intOrNull ?: 0
-    val message = err["error_message"]?.jsonPrimitive?.contentOrNull ?: ""
+    val code = err.primitive("error_code")?.intOrNull ?: 0
+    val message = err.primitive("error_message")?.contentOrNull ?: ""
     val requestedParams = (body["request_params"] as? JsonObject)
         ?: (body["requested_params"] as? JsonObject)
         ?: JsonObject(emptyMap())
-    val requestMethod = body["request_api_method"]?.jsonPrimitive?.contentOrNull
+    val requestMethod = body.primitive("request_api_method")?.contentOrNull
     val branded = brandedMessage(body["result"])
 
     val ctorArgs = ApiCtorArgs(
@@ -312,8 +310,8 @@ internal data class ApiCtorArgs(
 
 private fun brandedMessage(result: JsonElement?): String? {
     val obj = result as? JsonObject ?: return null
-    val artist = obj["artist"]?.jsonPrimitive?.contentOrNull
-    val title = obj["title"]?.jsonPrimitive?.contentOrNull
+    val artist = obj.primitive("artist")?.contentOrNull
+    val title = obj.primitive("title")?.contentOrNull
     if (artist.isNullOrBlank() && title.isNullOrBlank()) return null
     return listOfNotNull(artist, title).joinToString(" — ")
 }

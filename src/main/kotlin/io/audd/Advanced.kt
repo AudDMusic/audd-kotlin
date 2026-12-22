@@ -3,14 +3,13 @@ package io.audd
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Advanced namespace — lyrics search and a raw escape hatch for endpoints
  * the SDK doesn't yet wrap with typed methods.
  *
- * Advanced uses the [RetryClass.RECOGNITION] policy: `findLyrics` is metered
- * and shouldn't double-bill on a post-upload read timeout.
+ * Advanced uses the [RetryClass.RECOGNITION] policy: a call isn't sent again
+ * after a timeout, because the server may already have it.
  */
 public class Advanced internal constructor(
     private val http: AudDHttp,
@@ -21,7 +20,7 @@ public class Advanced internal constructor(
     /** Search lyrics by free-text query. */
     public suspend fun findLyrics(query: String): List<LyricsResult> {
         val body = rawRequest("findLyrics", mapOf("q" to query))
-        if (body["status"]?.jsonPrimitive?.contentOrNull == "error") {
+        if (body.primitive("status")?.contentOrNull == "error") {
             raiseFromErrorResponse(body, httpStatus = 200, requestId = null)
         }
         val result = body["result"] as? JsonArray ?: return emptyList()

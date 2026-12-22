@@ -181,7 +181,7 @@ Idiomatic catch via `when`:
 import io.audd.*
 
 try {
-    val result = audd.recognize("https://example.mp3")
+    val result = audd.recognize("https://audd.tech/example.mp3")
 } catch (e: AudDException) {
     when (e) {
         is AudDAuthenticationException -> error("check your token: [#${e.errorCode}] ${e.serverMessage}")

@@ -38,6 +38,50 @@ class ParseCallbackTest {
     }
 
     @Test
+    fun `a number that does not fit leaves only its field empty`() {
+        for (number in listOf(
+            "1e19", "-1e19", "1e999", "99999999999999999999", "-99999999999999999999",
+            "9223372036854775808", "\"1e19\"", "\"99999999999999999999\"",
+        )) {
+            val m = matchWithEveryNumber(number)
+            assertNull(m.radioId, number)
+            assertNull(m.playLength, number)
+            assertEquals("T", m.song?.title, number)
+            assertNull(m.song?.score, number)
+            assertNull(m.song?.audioId, number)
+            val n = notificationWithEveryNumber(number)
+            assertNull(n.radioId, number)
+            assertNull(n.notificationCode, number)
+            assertNull(n.time, number)
+            assertEquals("can't connect", n.notificationMessage, number)
+        }
+    }
+
+    @Test
+    fun `a number that only fits a Long leaves the Int fields empty`() {
+        for (number in listOf("5000000000", "5e9", "\"5000000000\"", "\"5e9\"")) {
+            val m = matchWithEveryNumber(number)
+            assertEquals(5_000_000_000L, m.radioId, number)
+            assertNull(m.playLength, number)
+            assertEquals("T", m.song?.title, number)
+            assertNull(m.song?.score, number)
+            assertEquals(5_000_000_000L, m.song?.audioId, number)
+            val n = notificationWithEveryNumber(number)
+            assertEquals(5_000_000_000L, n.radioId, number)
+            assertNull(n.notificationCode, number)
+            assertEquals("can't connect", n.notificationMessage, number)
+        }
+    }
+
+    private fun matchWithEveryNumber(number: String) = match(
+        """{"result":{"radio_id":$number,"play_length":$number,"results":[{"title":"T","score":$number,"audio_id":$number}]}}""",
+    )
+
+    private fun notificationWithEveryNumber(number: String) = notification(
+        """{"notification":{"radio_id":$number,"notification_code":$number,"notification_message":"can't connect"},"time":$number}""",
+    )
+
+    @Test
     fun `convertible fields of a match are converted`() {
         val m = match("""{"result":{"radio_id":"7","timestamp":5,"play_length":111.0,"results":[]}}""")
         assertEquals(7L, m.radioId)

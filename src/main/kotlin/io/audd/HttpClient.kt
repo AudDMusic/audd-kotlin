@@ -99,7 +99,7 @@ internal class AudDHttp(
                                 key = "file",
                                 value = file.bytes,
                                 headers = io.ktor.http.Headers.build {
-                                    append(HttpHeaders.ContentDisposition, "filename=\"${file.filename}\"")
+                                    append(HttpHeaders.ContentDisposition, "filename=\"${headerFileName(file.filename)}\"")
                                     append(HttpHeaders.ContentType, file.contentType)
                                 },
                             )
@@ -148,3 +148,12 @@ internal class AudDHttp(
 
 internal fun requestId(headers: Headers): String? =
     headers["x-request-id"] ?: headers["X-Request-ID"]
+
+/**
+ * [name] as it stands between the quotation marks of a multipart header. A
+ * quotation mark or a control character in it is percent-encoded: written as it
+ * is, it would end the file name, or Ktor would refuse the header.
+ */
+private fun headerFileName(name: String): String = buildString {
+    for (ch in name) if (ch == '"' || ch < ' ') append("%%%02X".format(ch.code)) else append(ch)
+}

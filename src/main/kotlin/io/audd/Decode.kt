@@ -201,8 +201,10 @@ private fun coerceForField(
     val kind = descriptor.getElementDescriptor(index).kind
     return when (kind) {
         PrimitiveKind.STRING -> coerceToString(prim)
-        PrimitiveKind.INT, PrimitiveKind.LONG, PrimitiveKind.SHORT, PrimitiveKind.BYTE ->
-            coerceToIntegral(prim)
+        PrimitiveKind.INT -> coerceToIntegral(prim, Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
+        PrimitiveKind.LONG -> coerceToIntegral(prim, Long.MIN_VALUE..Long.MAX_VALUE)
+        PrimitiveKind.SHORT -> coerceToIntegral(prim, Short.MIN_VALUE.toLong()..Short.MAX_VALUE.toLong())
+        PrimitiveKind.BYTE -> coerceToIntegral(prim, Byte.MIN_VALUE.toLong()..Byte.MAX_VALUE.toLong())
         PrimitiveKind.FLOAT, PrimitiveKind.DOUBLE -> coerceToFloating(prim)
         PrimitiveKind.BOOLEAN -> coerceToBoolean(prim)
         else -> JsonNull
@@ -221,23 +223,27 @@ private fun coerceToString(prim: JsonPrimitive): JsonElement {
 
 /**
  * expect INT/LONG: float/double → truncate; numeric string → parse; bool →
- * 0/1; non-numeric string / anything else → null (never a garbage 0).
+ * 0/1; non-numeric string / a number outside the type's [range] / anything
+ * else → null (never a garbage 0).
  *
  * Numeric-string parsing is full-string strict after trimming: `"85abc"`,
  * `"NaN"`, `"Infinity"` → null.
  */
-private fun coerceToIntegral(prim: JsonPrimitive): JsonElement {
+private fun coerceToIntegral(prim: JsonPrimitive, range: LongRange): JsonElement {
     if (prim.booleanOrNullLenient != null) {
         return JsonPrimitive(if (prim.booleanOrNullLenient == true) 1 else 0)
     }
     val content = prim.contentOrNull?.trim() ?: return JsonNull
     if (content.isEmpty()) return JsonNull
-    content.toLongOrNull()?.let { return JsonPrimitive(it) }
     // float/double literal or numeric string with a fraction → truncate.
     // Reject non-finite (NaN / Infinity) — never a garbage value.
-    strictFiniteDoubleOrNull(content)?.let { return JsonPrimitive(it.toLong()) }
-    return JsonNull
+    val whole = content.toLongOrNull() ?: strictFiniteDoubleOrNull(content)?.wholeLongOrNull()
+    return if (whole != null && whole in range) JsonPrimitive(whole) else JsonNull
 }
+
+/** The whole part of this number, or null when it is outside the range of a Long. */
+internal fun Double.wholeLongOrNull(): Long? =
+    if (this >= -9.223372036854775808E18 && this < 9.223372036854775808E18) toLong() else null
 
 /**
  * expect FLOAT/DOUBLE: int → convert; numeric string → parse; else null.

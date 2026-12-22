@@ -577,6 +577,5 @@ internal fun lenientLong(element: JsonElement?): Long? {
     val text = prim.content.trim()
     text.toLongOrNull()?.let { return it }
     if (text.any { it.isLetter() && it != 'e' && it != 'E' }) return null
-    val value = text.toDoubleOrNull() ?: return null
-    return if (value.isFinite()) value.toLong() else null
+    return text.toDoubleOrNull()?.wholeLongOrNull()
 }

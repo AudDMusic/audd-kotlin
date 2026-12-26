@@ -138,7 +138,7 @@ val genre = result.extras["genre"]?.jsonPrimitive?.contentOrNull
 val artwork = result.appleMusic?.get("artwork")
 ```
 
-This is the supported API for fields outside the typed surface. Beta features and per-account custom fields show up here.
+This is the supported API for fields outside the typed surface, such as per-account custom fields.
 
 For sending arbitrary form fields the typed parameters don't cover, pass an `extraParameters` map:
 

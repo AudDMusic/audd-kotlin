@@ -93,9 +93,8 @@ public data class RecognitionResult(
     val musicbrainz: List<MusicBrainzEntry>? = null,
 ) {
     /**
-     * Server-side fields that aren't part of the typed surface — beta features,
-     * per-account custom fields, and anything AudD adds before this SDK gets a
-     * matching property.
+     * Server-side fields that aren't part of the typed surface, such as
+     * per-account custom fields.
      *
      * Populated only when the result is parsed via the SDK's recognize path
      * (the [Json] decoder ignores unknown keys; the SDK's own decode step
@@ -334,13 +333,10 @@ public data class StreamCallbackSong(
 /**
  * One recognition event from a stream callback or longpoll: one play of a song.
  *
- * Carries the top match in [song]; [alternatives] holds rare extra candidates
- * for the same play.
- * Alternatives may have a different [StreamCallbackSong.artist] /
- * [StreamCallbackSong.title] from the top song — this happens with variant
- * catalog releases (e.g. clean / explicit / single-version / album-version
- * fingerprints colliding under one detection event), so don't assume entries
- * are equivalent.
+ * Carries the top match in [song]; [alternatives] holds other candidates for
+ * the same play. They may have a different [StreamCallbackSong.artist] /
+ * [StreamCallbackSong.title] from the top song, so don't assume entries are
+ * equivalent.
  */
 public data class StreamCallbackMatch internal constructor(
     val radioId: Long? = null,

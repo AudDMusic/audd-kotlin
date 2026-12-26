@@ -12,7 +12,7 @@ The API itself is so simple that it can easily be used even without an SDK: [doc
 ## Quickstart
 
 ```kotlin
-implementation("io.audd:audd-kotlin:1.6.1")
+implementation("io.audd:audd-kotlin:1.7.0")
 ```
 
 Get your API token at [dashboard.audd.io](https://dashboard.audd.io). The first 300 requests are free.
@@ -229,6 +229,8 @@ A 5xx arrives after the upload, so each retry of a recognition sends the audio a
 **Custom HTTP client.** The SDK is built on Ktor 3. Pass `engine = ` (`HttpClientEngine`) or `httpClient = ` (a fully-configured `HttpClient`) to plug in proxies, mTLS, custom transports, or shared connection pools.
 
 **Inspection.** Pass `onEvent = ` to receive an immutable `AudDEvent` for every request / response / exception — useful for metrics, tracing, or dropping a `requestId` into your logs. Events never carry the api_token or request bytes; exceptions raised from the hook are swallowed so observability can't break the request path.
+
+**Deprecated parameters.** A request that uses one is answered as before, and the SDK logs the API's message about it as a warning (SLF4J). Pass `onDeprecation = ` to receive the message instead.
 
 A single `AudD` instance is safe to share across coroutines — construct it once at startup and reuse it. Always `close()` (or use `use { }`) to release the underlying HTTP transports.
 

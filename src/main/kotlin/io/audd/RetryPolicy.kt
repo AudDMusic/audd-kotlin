@@ -142,7 +142,6 @@ internal suspend fun <T> retry(
         if (attempt >= maxAttempts) break
         delay(backoffDelayMillis(attempt - 1, policy))
     }
-    @Suppress("UNCHECKED_CAST")
-    if (lastResp != null) return lastResp as T
+    if (lastResp != null) return lastResp
     throw asAudDException(lastExc ?: IllegalStateException("retry exited without response or exception"))
 }

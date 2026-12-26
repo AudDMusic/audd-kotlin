@@ -2,6 +2,7 @@ package io.audd
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.EOFException
 import java.io.File
 import java.io.InputStream
 
@@ -16,13 +17,16 @@ public sealed class Source {
     /** A publicly reachable URL — `http://` or `https://`. */
     public data class Url(val url: String) : Source()
 
-    /** A filesystem path. The file is opened fresh on each retry attempt. */
+    /**
+     * A filesystem path. The file is opened fresh on each retry attempt, and
+     * read while it's sent, so a long recording doesn't have to fit into memory.
+     */
     public data class FilePath(val file: File) : Source() {
         /** A filesystem path given as a string, e.g. `Source.FilePath("/path/to/clip.mp3")`. */
         public constructor(path: String) : this(File(path))
     }
 
-    /** Raw bytes already in memory. Each retry sends a copy of the same buffer. */
+    /** Raw bytes already in memory. Each retry sends the same buffer. */
     public data class Bytes(val bytes: ByteArray) : Source() {
         override fun equals(other: Any?): Boolean =
             this === other || (other is Bytes && bytes.contentEquals(other.bytes))
@@ -43,19 +47,51 @@ public sealed class Source {
 internal data class RequestPart(
     /** Form fields other than the file part. */
     val data: Map<String, String>,
-    /** File part: (filename, bytes, contentType), or null when sending a URL. */
+    /** File part, or null when sending a URL. */
     val file: FilePart?,
 )
 
-internal data class FilePart(
+internal class FilePart(
     val filename: String,
-    val bytes: ByteArray,
+    /** How many bytes [open] gives. */
+    val size: Long,
     val contentType: String = "application/octet-stream",
+    /** Opens the content at its beginning. */
+    val open: () -> InputStream,
 ) {
-    override fun equals(other: Any?): Boolean = this === other ||
-        (other is FilePart && filename == other.filename && bytes.contentEquals(other.bytes) && contentType == other.contentType)
+    constructor(filename: String, bytes: ByteArray) : this(filename, bytes.size.toLong(), open = { bytes.inputStream() })
+}
 
-    override fun hashCode(): Int = filename.hashCode() * 31 + bytes.contentHashCode() + contentType.hashCode()
+/**
+ * Gives exactly the [left] bytes that the request's Content-Length promises: a
+ * file that has grown is sent as it was, and one that has become shorter is an
+ * error. Without that, the server would wait for the missing bytes.
+ */
+private class ExactInputStream(private val source: InputStream, private var left: Long) : InputStream() {
+    override fun read(): Int {
+        val one = ByteArray(1)
+        return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xFF
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (len == 0) return 0
+        if (left == 0L) return -1
+        val n = source.read(b, off, minOf(len.toLong(), left).toInt())
+        if (n < 0) throw EOFException("The file became shorter while it was sent")
+        left -= n
+        return n
+    }
+
+    override fun close() = source.close()
+}
+
+private fun filePart(file: File): FilePart {
+    val size = file.length()
+    // The size of a pipe or a device isn't known before it has been read, and
+    // some file systems say that it's 0.
+    if (!file.isFile || size == 0L) return FilePart(file.name, file.readBytes())
+    file.inputStream().close() // a file that can't be opened is an error before anything is sent
+    return FilePart(file.name, size) { ExactInputStream(file.inputStream(), size) }
 }
 
 /**
@@ -77,10 +113,9 @@ internal fun prepareSource(source: Source): suspend () -> RequestPart {
             val file = source.file
             require(file.exists()) { "File does not exist: ${file.path}" }
             ;{
-                // Reading the file is blocking I/O — keep it off the caller's
-                // dispatcher so a recognize() call never stalls an event loop.
-                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
-                RequestPart(emptyMap(), FilePart(file.name, bytes))
+                // Blocking I/O — keep it off the caller's dispatcher so a
+                // recognize() call never stalls an event loop.
+                withContext(Dispatchers.IO) { RequestPart(emptyMap(), filePart(file)) }
             }
         }
         is Source.Bytes -> {

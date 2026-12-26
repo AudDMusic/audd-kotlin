@@ -6,6 +6,7 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.pluginOrNull
 import io.ktor.client.plugins.timeout
+import io.ktor.client.request.forms.InputProvider
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
@@ -17,6 +18,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
+import io.ktor.utils.io.streams.asInput
 import java.util.concurrent.atomic.AtomicReference
 
 /** A single HTTP exchange wrapped for the SDK's response-decoder. */
@@ -97,7 +99,7 @@ internal class AudDHttp(
                         if (file != null) {
                             append(
                                 key = "file",
-                                value = file.bytes,
+                                value = InputProvider(file.size) { file.open().asInput() },
                                 headers = io.ktor.http.Headers.build {
                                     append(HttpHeaders.ContentDisposition, "filename=\"${headerFileName(file.filename)}\"")
                                     append(HttpHeaders.ContentType, file.contentType)

@@ -12,7 +12,7 @@ The API itself is so simple that it can easily be used even without an SDK: [doc
 ## Quickstart
 
 ```kotlin
-implementation("io.audd:audd-kotlin:1.6.1")
+implementation("io.audd:audd-kotlin:1.7.0")
 ```
 
 Get your API token at [dashboard.audd.io](https://dashboard.audd.io). The first 300 requests are free.
@@ -165,10 +165,10 @@ AudDException
     ├── AudDQuotaException              # 902
     ├── AudDSubscriptionException       # 904 / 905
     │   └── AudDCustomCatalogAccessException  # 904 from customCatalog
-    ├── AudDInvalidRequestException     # 50 / 51 / 600 / 601 / 602 / 700–702 / 906
+    ├── AudDInvalidRequestException     # 50 / 51 / 600 / 601 / 602 / 612 / 700–702 / 906
     ├── AudDInvalidAudioException       # 300 / 400 / 500
     ├── AudDStreamLimitException        # 610
-    ├── AudDRateLimitException          # 611
+    ├── AudDRateLimitException          # 611 / 613
     ├── AudDNotReleasedException        # 907
     ├── AudDBlockedException            # 19 / 31337
     ├── AudDNeedsUpdateException        # 20
@@ -211,14 +211,14 @@ val audd = AudD(
 )
 ```
 
-**Timeouts.** One attempt may take up to 60 seconds, or up to 1 hour for the enterprise endpoint, with up to 30 seconds of it to connect. A longpoll request gets its `timeoutSeconds` plus 15 seconds when that is longer. Inject your own `HttpClient` or `HttpClientEngine` to override.
+**Timeouts.** One attempt may take up to 60 seconds (90 for [past plays](#past-plays-and-airplay-reports), 150 for airplay reports), or up to 1 hour for the enterprise endpoint, with up to 30 seconds of it to connect. A longpoll request gets its `timeoutSeconds` plus 15 seconds when that is longer. Inject your own `HttpClient` or `HttpClientEngine` to override.
 
 **Retries.** Calls are classified by cost and retried accordingly:
 
 | Class         | Endpoints                                                 | Retried                                       |
 |---------------|-----------------------------------------------------------|-----------------------------------------------|
 | `RECOGNITION` | `recognize`, `recognizeEnterprise`, `advanced.*`          | when no connection could be made, after a 5xx |
-| `READ`        | `streams.list`, `streams.getCallbackUrl`, longpoll        | after any network error and a 5xx             |
+| `READ`        | `streams.list`, `streams.getCallbackUrl`, past plays, airplay reports, longpoll | after any network error and a 5xx             |
 | `MUTATING`    | `streams.setCallbackUrl`, `streams.add`, `streams.delete` | when no connection could be made              |
 | `CRITICAL`    | `customCatalog.add`                                       | never — exactly one attempt                   |
 
@@ -230,11 +230,13 @@ A 5xx arrives after the upload, so each retry of a recognition sends the audio a
 
 **Inspection.** Pass `onEvent = ` to receive an immutable `AudDEvent` for every request / response / exception — useful for metrics, tracing, or dropping a `requestId` into your logs. Events never carry the api_token or request bytes; exceptions raised from the hook are swallowed so observability can't break the request path.
 
+**Deprecated parameters.** A request that uses one is answered as before, and the SDK logs the API's message about it as a warning (SLF4J). Pass `onDeprecation = ` to receive the message instead.
+
 A single `AudD` instance is safe to share across coroutines — construct it once at startup and reuse it. Always `close()` (or use `use { }`) to release the underlying HTTP transports.
 
 ## Streams
 
-Real-time recognition off radio streams, broadcast feeds, and any other long-running URL. Configure once, then either receive callbacks on your server or longpoll for events.
+Real-time recognition off radio streams, broadcast feeds, and any other long-running URL. Configure once, then receive callbacks on your server, longpoll for events, or [read the plays later](#past-plays-and-airplay-reports).
 
 ```kotlin
 audd.streams.setCallbackUrl("https://your.server/audd-callback")
@@ -378,6 +380,44 @@ fun main() = runBlocking {
     }
 }
 ```
+
+### Past plays and airplay reports
+
+AudD stores the plays of your streams for 13 months, so you can also read them later, without a server of your own. `streams.plays` goes through all the plays in a time range, as a `Flow`:
+
+```kotlin
+import java.time.Instant
+
+val start = Instant.parse("2026-12-20T00:00:00Z")
+val end = Instant.parse("2026-12-27T00:00:00Z")
+
+audd.streams.plays(radioId = 42, fromTime = start, toTime = end).collect { play ->
+    println("${play.timestamp} ${play.song.artist} — ${play.song.title}")
+}
+```
+
+A play has everything that a match from a callback has, and also a `playId` and a `startTime`. Code that takes a callback's match works with `play.match`. Leave out the `radioId` to get the plays of all your streams, or pass several IDs as `radioIds = listOf(42, 43)`. Without times, you get the last 24 hours. `playsPage` returns a single page with a `nextCursor`, for example for a web page with a "Next" button.
+
+`streams.report` counts the plays of each song:
+
+```kotlin
+for (row in audd.streams.report(start, end, groupBy = "song")) {
+    println("${row.plays} ${row.artist} — ${row.title}")
+}
+```
+
+Without `groupBy`, there's a row for each stream, song and day. The days are in UTC, or in the time zone that you set as `timezone`, for example `Europe/Berlin`. If you set one, let the report begin and end at midnight there, too: otherwise, the first and the last day aren't complete.
+
+`reportFile` gets the report as a CSV or Excel file:
+
+```kotlin
+import java.io.File
+
+val file = audd.streams.reportFile(start, end, format = "xlsx")
+File(file.filename).writeBytes(file.content)
+```
+
+A report can cover up to 92 days, and `plays` any number of days. The first stored plays are from December 19, 2026, and plays are stored only while your account has a callback URL (`https://audd.tech/empty/` is enough). The [docs](https://docs.audd.io/streams#past-plays-and-airplay-reports) have all the fields.
 
 ## Custom catalog (advanced)
 

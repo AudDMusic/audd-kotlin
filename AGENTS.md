@@ -58,7 +58,7 @@ The build compiles with a JDK 21 toolchain for JVM 11, Kotlin language and API v
 ## Using this SDK in another project
 
 ```kotlin
-implementation("io.audd:audd-kotlin:1.6.1")
+implementation("io.audd:audd-kotlin:1.7.0")
 ```
 
 From the README:

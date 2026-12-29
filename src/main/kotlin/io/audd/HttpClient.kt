@@ -6,6 +6,7 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.pluginOrNull
 import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.InputProvider
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
@@ -15,6 +16,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -25,6 +27,15 @@ import java.util.concurrent.atomic.AtomicReference
 internal data class HttpResult(
     val httpStatus: Int,
     val body: String,
+    val requestId: String?,
+)
+
+/** Like [HttpResult], for an answer that can be a file: its bytes as they came. */
+internal class FileResult(
+    val httpStatus: Int,
+    val content: ByteArray,
+    val contentType: String?,
+    val contentDisposition: String?,
     val requestId: String?,
 )
 
@@ -86,12 +97,36 @@ internal class AudDHttp(
         tokenRef.set(newToken)
     }
 
-    /** POST a multipart form. The api_token travels in the form body, never in the URL. */
-    suspend fun postForm(url: String, data: Map<String, String>, file: FilePart? = null): HttpResult {
+    /**
+     * POST a multipart form. The api_token travels in the form body, never in the URL.
+     *
+     * @param minTimeoutMillis see [raiseTimeouts].
+     */
+    suspend fun postForm(
+        url: String,
+        data: Map<String, String>,
+        file: FilePart? = null,
+        minTimeoutMillis: Long? = null,
+    ): HttpResult = wrap(post(url, data, file, minTimeoutMillis))
+
+    /** [postForm] for an answer that can be a file. */
+    suspend fun postFormForFile(url: String, data: Map<String, String>, minTimeoutMillis: Long): FileResult {
+        val response = post(url, data, null, minTimeoutMillis)
+        return FileResult(
+            httpStatus = response.status.value,
+            content = response.bodyAsBytes(),
+            contentType = response.headers[HttpHeaders.ContentType],
+            contentDisposition = response.headers[HttpHeaders.ContentDisposition],
+            requestId = requestId(response.headers),
+        )
+    }
+
+    private suspend fun post(url: String, data: Map<String, String>, file: FilePart?, minTimeoutMillis: Long?): HttpResponse {
         val full = data.toMutableMap()
         full["api_token"] = tokenRef.get()
-        val response = client.post(url) {
+        return client.post(url) {
             headers { append(HttpHeaders.UserAgent, userAgent()) }
+            raiseTimeouts(minTimeoutMillis)
             setBody(
                 MultiPartFormDataContent(
                     formData {
@@ -110,7 +145,6 @@ internal class AudDHttp(
                 ),
             )
         }
-        return wrap(response)
     }
 
     /**
@@ -118,23 +152,29 @@ internal class AudDHttp(
      * authorized by its category, so the token never goes into a URL (where
      * proxies, access logs and exception messages would see it).
      *
-     * @param minTimeoutMillis when set, the request and socket timeouts of this
-     *   call are raised to at least this value (for a longpoll that holds the
-     *   connection open while it waits for events).
+     * @param minTimeoutMillis see [raiseTimeouts].
      */
     suspend fun get(url: String, params: Map<String, String>, minTimeoutMillis: Long? = null): HttpResult {
         val response = client.get(url) {
             headers { append(HttpHeaders.UserAgent, userAgent()) }
             params.forEach { (k, v) -> if (k != "api_token") parameter(k, v) }
-            if (minTimeoutMillis != null && client.pluginOrNull(HttpTimeout) != null) {
-                val millis = maxOf(minTimeoutMillis, timeouts.readMillis)
-                timeout {
-                    requestTimeoutMillis = millis
-                    socketTimeoutMillis = millis
-                }
-            }
+            raiseTimeouts(minTimeoutMillis)
         }
         return wrap(response)
+    }
+
+    /**
+     * Raises the request and socket timeouts of this call to at least
+     * [minMillis], if it's set: for a longpoll that holds the connection open
+     * while it waits for events, and for answers that take the server longer.
+     */
+    private fun HttpRequestBuilder.raiseTimeouts(minMillis: Long?) {
+        if (minMillis == null || client.pluginOrNull(HttpTimeout) == null) return
+        val millis = maxOf(minMillis, timeouts.readMillis)
+        timeout {
+            requestTimeoutMillis = millis
+            socketTimeoutMillis = millis
+        }
     }
 
     private suspend fun wrap(response: HttpResponse): HttpResult = HttpResult(

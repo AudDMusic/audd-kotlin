@@ -9,7 +9,7 @@ All sources are in `src/main/kotlin/io/audd/`:
 - `AudD.kt`: the client (`recognize`, `recognizeEnterprise`, the `streams`, `customCatalog` and `advanced` namespaces)
 - `Models.kt`, `Decode.kt`: response models and lenient decoding
 - `Errors.kt`: the `AudDException` hierarchy
-- `Streams.kt`, `LongpollConsumer.kt`: streams and longpoll
+- `Streams.kt`, `StreamHistory.kt`, `LongpollConsumer.kt`: streams, stored plays and airplay reports, longpoll
 - `CustomCatalog.kt`, `Advanced.kt`, `Helpers.kt`: custom catalog, the `advanced` namespace, helpers
 - `HttpClient.kt`, `RetryPolicy.kt`, `Source.kt`: transport, retry classes, sources
 - `UserAgent.kt`: `SDK_VERSION`

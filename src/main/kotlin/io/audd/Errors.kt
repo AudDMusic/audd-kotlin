@@ -98,7 +98,7 @@ private fun buildCustomCatalogMessage(serverMessage: String): String =
         "To request custom-catalog access, contact api@audd.io.\n\n" +
         "[Server message: $serverMessage]"
 
-/** 50 / 51 / 600 / 601 / 602 / 700 / 701 / 702 / 906 — bad input from caller. */
+/** 50 / 51 / 600 / 601 / 602 / 612 / 700 / 701 / 702 / 906 — bad input from caller. */
 public class AudDInvalidRequestException(
     errorCode: Int,
     serverMessage: String,
@@ -122,7 +122,7 @@ public class AudDInvalidAudioException(
     rawResponse: JsonElement? = null,
 ) : AudDApiException(errorCode, serverMessage, httpStatus, requestId, requestedParams, requestMethod, brandedMessage, rawResponse)
 
-/** 611 — per-stream daily rate limit (and HTTP 429). */
+/** 611 — per-stream daily rate limit (and HTTP 429); 613 — too many test callbacks. */
 public class AudDRateLimitException(
     errorCode: Int,
     serverMessage: String,
@@ -261,7 +261,7 @@ internal fun errorFromResponse(
                 ctorArgs.requestedParams, ctorArgs.requestMethod, ctorArgs.brandedMessage, ctorArgs.rawResponse,
             )
         }
-        50, 51, 600, 601, 602, 700, 701, 702, 906 -> AudDInvalidRequestException(
+        50, 51, 600, 601, 602, 612, 700, 701, 702, 906 -> AudDInvalidRequestException(
             ctorArgs.errorCode, ctorArgs.serverMessage, ctorArgs.httpStatus, ctorArgs.requestId,
             ctorArgs.requestedParams, ctorArgs.requestMethod, ctorArgs.brandedMessage, ctorArgs.rawResponse,
         )
@@ -269,7 +269,7 @@ internal fun errorFromResponse(
             ctorArgs.errorCode, ctorArgs.serverMessage, ctorArgs.httpStatus, ctorArgs.requestId,
             ctorArgs.requestedParams, ctorArgs.requestMethod, ctorArgs.brandedMessage, ctorArgs.rawResponse,
         )
-        611 -> AudDRateLimitException(
+        611, 613 -> AudDRateLimitException(
             ctorArgs.errorCode, ctorArgs.serverMessage, ctorArgs.httpStatus, ctorArgs.requestId,
             ctorArgs.requestedParams, ctorArgs.requestMethod, ctorArgs.brandedMessage, ctorArgs.rawResponse,
         )

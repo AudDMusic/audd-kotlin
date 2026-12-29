@@ -22,15 +22,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.slf4j.LoggerFactory
+import java.time.Instant
 
 /**
- * Streams namespace — set the callback URL, manage stream slots, longpoll for events.
+ * Streams namespace — set the callback URL, manage stream slots, longpoll for
+ * events, read past plays and airplay reports.
  */
 public class Streams internal constructor(
     private val http: AudDHttp,
     private val readPolicy: RetryPolicy,
     private val mutatingPolicy: RetryPolicy,
     private val pollParent: Job? = null,
+    private val now: () -> Instant = Instant::now,
     private val tokenSupplier: () -> String,
 ) {
     private val apiBase = AudD.API_BASE
@@ -59,9 +62,12 @@ public class Streams internal constructor(
         path: String,
         data: Map<String, String>,
         policy: RetryPolicy,
+        minTimeoutMillis: Long? = null,
     ): kotlinx.serialization.json.JsonElement? {
         val resp = retry(policy, shouldRetryByResponse = { shouldRetryResponse(it.httpStatus, policy.retryClass) }) {
-            transportAttempt(policy.retryClass) { http.postForm("$apiBase/$path/", data) }
+            transportAttempt(policy.retryClass) {
+                http.postForm("$apiBase/$path/", data, minTimeoutMillis = minTimeoutMillis)
+            }
         }
         return decodeSuccess(resp.httpStatus, resp.body, resp.requestId)
     }
@@ -136,6 +142,215 @@ public class Streams internal constructor(
             runCatching { decodeObjectLeniently(Stream.serializer(), obj) }.getOrNull()
         }
     }
+
+    /**
+     * All the plays of your streams in a time range, one after another.
+     *
+     * AudD stores the plays of all streams for 13 months, if the account has a
+     * callback URL (the first ones are from December 19, 2026). The pages are
+     * requested while you collect the flow. Each time you collect it, it starts
+     * from the beginning.
+     *
+     * ```kotlin
+     * val start = Instant.parse("2026-12-20T00:00:00Z")
+     * val end = Instant.parse("2026-12-21T00:00:00Z")
+     * audd.streams.plays(radioId = 7, fromTime = start, toTime = end).collect { play ->
+     *     println("${play.timestamp} ${play.song.artist} — ${play.song.title}")
+     * }
+     * ```
+     *
+     * @param radioIds the streams. All of your streams by default, also the
+     *   ones you've deleted.
+     * @param fromTime plays that started at this time or later. 24 hours before
+     *   [toTime] by default. The range can be of any length.
+     * @param toTime plays that started before this time. Now by default.
+     * @param order `"asc"` for the oldest plays first, `"desc"` for the newest.
+     * @param pageSize how many plays each request asks for, up to 1000. A larger
+     *   number is faster, but if your callbacks have data from Apple Music or
+     *   Spotify, 1000 plays can be 12 MB.
+     * @param extraParameters additional form fields the typed params don't cover.
+     *   Typed params (`radio_id`, `from_time`, `to_time`, `order`, `limit`) win on collision.
+     */
+    public fun plays(
+        radioIds: Iterable<Long>? = null,
+        fromTime: Instant? = null,
+        toTime: Instant? = null,
+        order: String = "asc",
+        pageSize: Int = 100,
+        extraParameters: Map<String, String>? = null,
+    ): Flow<StreamPlay> {
+        val from = fromTime?.epochSecond
+        val to = toTime?.epochSecond
+        requirePossibleRange(from, to ?: now().epochSecond)
+        val fields = requestFields(
+            extraParameters,
+            "radio_id" to radioIdField(radioIds),
+            "order" to order,
+            "limit" to pageSize,
+        )
+        return flow {
+            for ((start, end) in partsOf(from, to, now().epochSecond, order)) {
+                var page = requestPlays(requestFields(fields, "from_time" to start, "to_time" to end))
+                while (true) {
+                    page.plays.forEach { emit(it) }
+                    val cursor = page.nextCursor ?: break
+                    page = requestPlays(nextPageFields(fields, cursor))
+                }
+            }
+        }
+    }
+
+    /** The plays of one stream. For the parameters, see the overload for several streams. */
+    public fun plays(
+        radioId: Long,
+        fromTime: Instant? = null,
+        toTime: Instant? = null,
+        order: String = "asc",
+        pageSize: Int = 100,
+        extraParameters: Map<String, String>? = null,
+    ): Flow<StreamPlay> = plays(listOf(radioId), fromTime, toTime, order, pageSize, extraParameters)
+
+    /**
+     * One page of the plays of your streams. See [plays], which gets all the pages.
+     *
+     * @param radioIds the streams. All of your streams by default.
+     * @param fromTime plays that started at this time or later. 24 hours before
+     *   [toTime] by default. The range can be up to 92 days long here.
+     * @param toTime plays that started before this time. Now by default.
+     * @param order `"asc"` for the oldest plays first (the default), `"desc"`
+     *   for the newest.
+     * @param limit how many plays you want on the page, up to 1000. 100 by default.
+     * @param cursor for the next page, the [StreamPlaysPage.nextCursor] of the
+     *   page before it.
+     * @param extraParameters additional form fields the typed params don't cover.
+     *   Typed params (`radio_id`, `from_time`, `to_time`, `order`, `limit`, `cursor`) win on collision.
+     */
+    public suspend fun playsPage(
+        radioIds: Iterable<Long>? = null,
+        fromTime: Instant? = null,
+        toTime: Instant? = null,
+        order: String? = null,
+        limit: Int? = null,
+        cursor: String? = null,
+        extraParameters: Map<String, String>? = null,
+    ): StreamPlaysPage = requestPlays(
+        requestFields(
+            extraParameters,
+            "radio_id" to radioIdField(radioIds),
+            "from_time" to fromTime?.epochSecond,
+            "to_time" to toTime?.epochSecond,
+            "order" to order,
+            "limit" to limit,
+            "cursor" to cursor,
+        ),
+    )
+
+    /** One page of the plays of one stream. For the parameters, see the overload for several streams. */
+    public suspend fun playsPage(
+        radioId: Long,
+        fromTime: Instant? = null,
+        toTime: Instant? = null,
+        order: String? = null,
+        limit: Int? = null,
+        cursor: String? = null,
+        extraParameters: Map<String, String>? = null,
+    ): StreamPlaysPage = playsPage(listOf(radioId), fromTime, toTime, order, limit, cursor, extraParameters)
+
+    private suspend fun requestPlays(data: Map<String, String>): StreamPlaysPage =
+        parsePlaysPage(postFormReturningResult("getStreamPlays", data, readPolicy, PLAYS_TIMEOUT_MILLIS))
+
+    /**
+     * How often each song was played, as rows.
+     *
+     * @param fromTime plays that started at this time or later.
+     * @param toTime plays that started before this time. The range can be up to
+     *   92 days long.
+     * @param radioIds the streams. All of your streams by default.
+     * @param groupBy `"stream,song,day"` (the default), `"stream,song"`,
+     *   `"song,day"`, or `"song"`.
+     * @param timezone the time zone for the days, for example `"Europe/Berlin"`.
+     *   `"UTC"` by default.
+     * @param extraParameters additional form fields the typed params don't cover.
+     *   Typed params (`from_time`, `to_time`, `radio_id`, `group_by`, `timezone`) win on collision.
+     */
+    public suspend fun report(
+        fromTime: Instant,
+        toTime: Instant,
+        radioIds: Iterable<Long>? = null,
+        groupBy: String? = null,
+        timezone: String? = null,
+        extraParameters: Map<String, String>? = null,
+    ): List<StreamReportRow> {
+        val data = reportFields(fromTime, toTime, radioIds, groupBy, timezone, extraParameters)
+        return parseReport(postFormReturningResult("getStreamReport", data, readPolicy, REPORT_TIMEOUT_MILLIS))
+    }
+
+    /** The report for one stream. For the parameters, see the overload for several streams. */
+    public suspend fun report(
+        fromTime: Instant,
+        toTime: Instant,
+        radioId: Long,
+        groupBy: String? = null,
+        timezone: String? = null,
+        extraParameters: Map<String, String>? = null,
+    ): List<StreamReportRow> = report(fromTime, toTime, listOf(radioId), groupBy, timezone, extraParameters)
+
+    /**
+     * The same report as [report] as a CSV or Excel file.
+     *
+     * ```kotlin
+     * val file = audd.streams.reportFile(start, end, format = "xlsx")
+     * File(file.filename).writeBytes(file.content)
+     * ```
+     *
+     * @param format `"csv"` or `"xlsx"`.
+     * @param extraParameters additional form fields the typed params don't cover.
+     *   Typed params (`from_time`, `to_time`, `format`, `radio_id`, `group_by`, `timezone`) win on collision.
+     */
+    public suspend fun reportFile(
+        fromTime: Instant,
+        toTime: Instant,
+        format: String,
+        radioIds: Iterable<Long>? = null,
+        groupBy: String? = null,
+        timezone: String? = null,
+        extraParameters: Map<String, String>? = null,
+    ): StreamReportFile {
+        val data = reportFields(fromTime, toTime, radioIds, groupBy, timezone, extraParameters) + ("format" to format)
+        val resp = retry(readPolicy, shouldRetryByResponse = { shouldRetryResponse(it.httpStatus, readPolicy.retryClass) }) {
+            transportAttempt(readPolicy.retryClass) {
+                http.postFormForFile("$apiBase/getStreamReport/", data, REPORT_TIMEOUT_MILLIS)
+            }
+        }
+        return parseReportFile(resp, format)
+    }
+
+    /** The report for one stream as a file. For the parameters, see the overload for several streams. */
+    public suspend fun reportFile(
+        fromTime: Instant,
+        toTime: Instant,
+        format: String,
+        radioId: Long,
+        groupBy: String? = null,
+        timezone: String? = null,
+        extraParameters: Map<String, String>? = null,
+    ): StreamReportFile = reportFile(fromTime, toTime, format, listOf(radioId), groupBy, timezone, extraParameters)
+
+    private fun reportFields(
+        fromTime: Instant,
+        toTime: Instant,
+        radioIds: Iterable<Long>?,
+        groupBy: String?,
+        timezone: String?,
+        extraParameters: Map<String, String>?,
+    ): Map<String, String> = requestFields(
+        extraParameters,
+        "from_time" to fromTime.epochSecond,
+        "to_time" to toTime.epochSecond,
+        "radio_id" to radioIdField(radioIds),
+        "group_by" to groupBy,
+        "timezone" to timezone,
+    )
 
     /**
      * Start a long-poll subscription. Returns a [LongpollPoll] whose three

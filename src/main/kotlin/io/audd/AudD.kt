@@ -93,7 +93,7 @@ public class AudD(
     /** Parent of every longpoll subscription started from [streams]; [close] cancels them. */
     private val longpolls: Job = SupervisorJob()
 
-    /** Streams namespace — set callback URL, manage stream slots, longpoll for events. */
+    /** Streams namespace — set callback URL, manage stream slots, longpoll for events, read past plays and airplay reports. */
     public val streams: Streams by lazy {
         Streams(http, readPolicy, mutatingPolicy, pollParent = longpolls) { tokenRef.get() }
     }

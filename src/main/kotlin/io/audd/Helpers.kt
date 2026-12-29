@@ -92,7 +92,7 @@ private class MatchFields(
  * array becomes [StreamCallbackMatch.song] (first entry) +
  * [StreamCallbackMatch.alternatives] (remaining).
  */
-private fun parseMatch(resultEl: JsonObject, fullBody: JsonObject): StreamCallbackMatch {
+internal fun parseMatch(resultEl: JsonObject, fullBody: JsonObject): StreamCallbackMatch {
     // A successful callback must never throw because a field is absent or the
     // wrong type. Missing radio_id → null; missing/empty results → song = null.
     val fields = decodeObjectLeniently(MatchFields.serializer(), resultEl)

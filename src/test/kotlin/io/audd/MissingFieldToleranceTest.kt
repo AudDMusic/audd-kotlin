@@ -396,4 +396,83 @@ class MissingFieldToleranceTest {
             assertNull(running(u), "$u should degrade to null")
         }
     }
+
+    // ---- stored plays and airplay reports ----
+
+    @Test
+    fun `a stored play keeps what can be read, and is never dropped`() {
+        val odd = """
+            {"play_id":5,"start_time":"1797762703","radio_id":"7","timestamp":1,"play_length":"long",
+             "results":["no song",{"score":"87","artist":50,"title":["x"]}],"new_field":{"a":1}}
+        """.trimIndent()
+        val page = parsePlaysPage(
+            auddJson.parseToJsonElement("""{"plays":["no play",$odd,null,{"play_id":"pl_1"}],"next_cursor":12,"total":2}"""),
+        )
+        assertEquals("12", page.nextCursor)
+        assertEquals(setOf("total"), page.extras.keys)
+        assertEquals(2, page.plays.size, "an entry that isn't an object is skipped")
+
+        val (first, second) = page.plays
+        assertEquals("5", first.playId)
+        assertEquals(1797762703L, first.startTime)
+        assertEquals(7L, first.radioId)
+        assertEquals("1", first.timestamp)
+        assertNull(first.playLength)
+        assertEquals(StreamCallbackSong(artist = "50", score = 87), first.song)
+        assertTrue(first.alternatives.isEmpty())
+        assertEquals(setOf("new_field"), first.extras.keys)
+
+        assertEquals("pl_1", second.playId)
+        assertNull(second.startTime)
+        assertNull(second.radioId)
+        assertEquals(StreamCallbackSong(), second.song, "a play without a song has an empty one")
+    }
+
+    @Test
+    fun `a page of plays in another form is empty, and the last one`() {
+        val results = listOf(
+            """{"plays":"none","next_cursor":{}}""", """{"plays":{},"next_cursor":""}""", """{"next_cursor":null}""",
+            "{}", "null", "[1]", "\"x\"",
+        )
+        for (result in results) {
+            val page = parsePlaysPage(auddJson.parseToJsonElement(result))
+            assertTrue(page.plays.isEmpty(), result)
+            assertNull(page.nextCursor, result)
+        }
+        assertTrue(parsePlaysPage(null).plays.isEmpty())
+    }
+
+    @Test
+    fun `a report row keeps what can be read`() {
+        val odd = """
+            {"radio_id":"7","date":20261220,"artist":50,"title":["x"],"album":null,"upc":886447859193,
+             "audio_id":"146","plays":"3","play_length":12.0,"new_field":1}
+        """.trimIndent()
+        val rows = parseReport(auddJson.parseToJsonElement("""{"rows":[$odd,"no row",null,{}]}"""))
+        assertEquals(2, rows.size, "an entry that isn't an object is skipped")
+
+        val (first, second) = rows
+        assertEquals(7L, first.radioId)
+        assertEquals("20261220", first.date)
+        assertEquals(listOf("50", "", "", "886447859193"), listOf(first.artist, first.title, first.album, first.upc))
+        assertEquals(146L, first.audioId)
+        assertEquals(3, first.plays)
+        assertEquals(12L, first.playLength)
+        assertEquals(setOf("new_field"), first.extras.keys)
+
+        assertNull(second.radioId)
+        assertNull(second.date)
+        assertNull(second.audioId)
+        assertEquals(
+            List(6) { "" },
+            listOf(second.artist, second.title, second.album, second.label, second.isrc, second.upc),
+        )
+        assertEquals(0, second.plays)
+        assertEquals(0L, second.playLength)
+
+        for (result in listOf("""{"rows":"none"}""", """{"rows":{}}""", "{}", "null", "[1]")) {
+            assertTrue(parseReport(auddJson.parseToJsonElement(result)).isEmpty(), result)
+        }
+        assertTrue(parseReport(null).isEmpty())
+    }
 }

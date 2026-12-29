@@ -9,7 +9,8 @@ import kotlin.random.Random
 /**
  * Cost-aware retry classes.
  *
- * - [READ]: idempotent reads (streams.list, streams.getCallbackUrl).
+ * - [READ]: idempotent reads (streams.list, streams.getCallbackUrl, stored
+ *   plays, airplay reports).
  *   Retry on 408/429/5xx + any connection error.
  * - [RECOGNITION]: recognize / recognizeEnterprise / advanced.findLyrics.
  *   Retry on pre-upload connection failures + 5xx — DO NOT retry on

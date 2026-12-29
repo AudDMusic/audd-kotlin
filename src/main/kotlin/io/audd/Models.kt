@@ -361,6 +361,94 @@ public data class StreamCallbackMatch internal constructor(
 }
 
 /**
+ * One stored play of a song on a stream: what the callback for it had, plus
+ * [playId] and [startTime]. Code for a callback's match also works with a
+ * play: pass it [match].
+ */
+public data class StreamPlay internal constructor(
+    /** The ID of the play. It's the same in every request, so you can use it as a key. */
+    val playId: String?,
+    /** When the play started, in seconds since 1970. [timestamp] has the same time as text, in UTC. */
+    val startTime: Long?,
+    val match: StreamCallbackMatch,
+) {
+    public val radioId: Long? get() = match.radioId
+    public val timestamp: String? get() = match.timestamp
+
+    /** In seconds. `null` for streams that you added with `callbacks = "before"`. */
+    public val playLength: Int? get() = match.playLength
+
+    /** The top match. A play without a song has one without any values here. */
+    public val song: StreamCallbackSong get() = match.song ?: StreamCallbackSong()
+
+    /** Other candidates for the same play. See [StreamCallbackMatch]. */
+    public val alternatives: List<StreamCallbackSong> get() = match.alternatives
+
+    /**
+     * Server-side fields outside the typed surface. See [RecognitionResult.extras].
+     */
+    public val extras: Map<String, JsonElement> get() = match.extras
+
+    /** The play as the API returned it. */
+    public val rawResponse: JsonObject get() = match.rawResponse
+}
+
+/** One page of stored plays. */
+public data class StreamPlaysPage internal constructor(
+    val plays: List<StreamPlay>,
+    /** Pass it as `cursor` to get the next page. `null` on the last page. */
+    val nextCursor: String?,
+) {
+    /**
+     * Server-side fields outside the typed surface. See [RecognitionResult.extras].
+     */
+    public var extras: Map<String, JsonElement> = emptyMap()
+        internal set
+}
+
+/**
+ * One row of an airplay report: how often a song was played.
+ *
+ * [radioId] is set if the report is grouped by stream, and [date]
+ * (`YYYY-MM-DD`, in the time zone of the report) if it's grouped by day.
+ * [audioId] is set only for a song from your custom catalog.
+ */
+@Serializable
+public data class StreamReportRow(
+    @SerialName("radio_id") val radioId: Long? = null,
+    val date: String? = null,
+    val artist: String = "",
+    val title: String = "",
+    val album: String = "",
+    val label: String = "",
+    val isrc: String = "",
+    val upc: String = "",
+    @SerialName("audio_id") val audioId: Long? = null,
+    val plays: Int = 0,
+    /**
+     * The length of all these plays together, in seconds. A play without a
+     * length adds nothing, for example each play of a stream that you added
+     * with `callbacks = "before"`.
+     */
+    @SerialName("play_length") val playLength: Long = 0,
+) {
+    /**
+     * Server-side fields outside the typed surface. See [RecognitionResult.extras].
+     */
+    public var extras: Map<String, JsonElement> = emptyMap()
+        internal set
+}
+
+/** An airplay report as a CSV or Excel file. */
+public class StreamReportFile internal constructor(
+    /** A name for the file, for example `audd-airplay-20261201-20261231.csv`. It never has a folder. */
+    public val filename: String,
+    public val content: ByteArray,
+) {
+    override fun toString(): String = "StreamReportFile(filename=$filename, ${content.size} bytes)"
+}
+
+/**
  * Lifecycle-event variant of a stream callback (e.g. "stream stopped",
  * "can't connect to the audiostream").
  */

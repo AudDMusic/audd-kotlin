@@ -66,6 +66,7 @@ class UploadTest {
                 received += n
                 if (start.size() < 100_000) start.write(buffer, 0, n)
             }
+            if (received < length) return // cut off: a server doesn't answer that with 200
             uploads += Upload(head.toString(), start.toByteArray(), received)
             val answer = """{"status":"success","result":[]}"""
             connection.getOutputStream().write(

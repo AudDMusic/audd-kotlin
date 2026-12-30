@@ -15,9 +15,9 @@ import kotlin.random.Random
  * - [RECOGNITION]: recognize / recognizeEnterprise / advanced.findLyrics.
  *   Retry on pre-upload connection failures + 5xx — DO NOT retry on
  *   read-timeout-after-upload (cost protection).
- * - [MUTATING]: streams.setCallbackUrl, streams.add, streams.delete.
+ * - [MUTATING]: streams.setCallbackUrl, streams.add, streams.delete, customCatalog.delete.
  *   Retry only on pre-upload connection failures — DO NOT retry 5xx
- *   (the side effect may have happened). Server-idempotent on `radio_id`.
+ *   (the side effect may have happened). Server-idempotent on `radio_id` / `audio_id`.
  * - [CRITICAL]: customCatalog.add. Never retried automatically: a failure
  *   (5xx, connection error) surfaces as a clean exception, so check it before
  *   sending the upload again (an upload to an `audio_id` that already holds a

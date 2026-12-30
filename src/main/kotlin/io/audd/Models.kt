@@ -439,6 +439,19 @@ public data class StreamReportRow(
         internal set
 }
 
+/** A song in your custom catalog: the `audio_id` that you added it with, and its length in milliseconds. */
+@Serializable
+public data class CatalogSong(
+    @SerialName("audio_id") val audioId: Long? = null,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+) {
+    /**
+     * Server-side fields outside the typed surface. See [RecognitionResult.extras].
+     */
+    public var extras: Map<String, JsonElement> = emptyMap()
+        internal set
+}
+
 /** An airplay report as a CSV or Excel file. */
 public class StreamReportFile internal constructor(
     /** A name for the file, for example `audd-airplay-20261201-20261231.csv`. It never has a folder. */

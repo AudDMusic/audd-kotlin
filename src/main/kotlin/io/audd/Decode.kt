@@ -4,6 +4,7 @@ import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.intOrNull
 
 internal const val DEPRECATED_PARAMS_CODE = 51
 internal const val HTTP_CLIENT_ERROR_FLOOR = 400
+private const val HTTP_TOO_LARGE = 413
 
 /** Hook so a caller can capture deprecation warnings (default: SLF4J logger.warn). */
 public typealias DeprecationCallback = (String) -> Unit
@@ -319,8 +321,8 @@ internal fun decodeRecognize(
     onDeprecation: DeprecationCallback,
 ): RecognitionResult? {
     val body = decodeOrThrow(httpStatus, rawBody, requestId, onDeprecation)
-    val result = body["result"] ?: return null
-    if (result is kotlinx.serialization.json.JsonNull) return null
+    // A list has all the matches in a custom catalog (`all=true`): the first one counts.
+    val result = body["result"].let { if (it is JsonArray) it.firstOrNull() else it }
     if (result !is JsonObject) return null
     // Degrade any wrong-typed field to null rather than throwing on a
     // successful response.
@@ -338,7 +340,7 @@ internal fun decodeEnterprise(
 ): List<EnterpriseMatch> {
     val body = decodeOrThrow(httpStatus, rawBody, requestId, onDeprecation)
     val resultEl: JsonElement = body["result"] ?: return emptyList()
-    if (resultEl !is kotlinx.serialization.json.JsonArray) return emptyList()
+    if (resultEl !is JsonArray) return emptyList()
     val out = mutableListOf<EnterpriseMatch>()
     for (chunkEl in resultEl) {
         // Skip a chunk that isn't even an object — a broken element must not
@@ -349,7 +351,7 @@ internal fun decodeEnterprise(
         // callers get absolute file positions in [EnterpriseMatch.startSeconds]
         // / [EnterpriseMatch.endSeconds]. null offset → leave both null.
         val base = offsetToSeconds(chunkObj["offset"])
-        val rawSongs = chunkObj["songs"] as? kotlinx.serialization.json.JsonArray ?: continue
+        val rawSongs = chunkObj["songs"] as? JsonArray ?: continue
         for (songEl in rawSongs) {
             // Decode each song independently: drop non-object / undecodable
             // elements, degrade any wrong-typed field within a song to null.
@@ -390,6 +392,14 @@ internal fun decodeSuccess(
         null
     }
     if (body == null) {
+        if (customCatalogContext && httpStatus == HTTP_TOO_LARGE) {
+            throw AudDInvalidAudioException(
+                errorCode = 0,
+                serverMessage = "HTTP 413: the file is too large to upload. Pass its URL instead, and our server downloads it",
+                httpStatus = httpStatus,
+                requestId = requestId,
+            )
+        }
         if (httpStatus >= HTTP_CLIENT_ERROR_FLOOR) {
             throw AudDServerException(
                 errorCode = 0,

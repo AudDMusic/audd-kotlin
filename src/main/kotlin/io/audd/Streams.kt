@@ -215,7 +215,7 @@ public class Streams internal constructor(
      *
      * @param radioIds the streams. All of your streams by default.
      * @param fromTime plays that started at this time or later. 24 hours before
-     *   [toTime] by default. The range can be up to 92 days long here.
+     *   [toTime] by default. The range can be up to 93 days long here.
      * @param toTime plays that started before this time. Now by default.
      * @param order `"asc"` for the oldest plays first (the default), `"desc"`
      *   for the newest.
@@ -264,7 +264,7 @@ public class Streams internal constructor(
      *
      * @param fromTime plays that started at this time or later.
      * @param toTime plays that started before this time. The range can be up to
-     *   92 days long.
+     *   93 days long.
      * @param radioIds the streams. All of your streams by default.
      * @param groupBy `"stream,song,day"` (the default), `"stream,song"`,
      *   `"song,day"`, or `"song"`.

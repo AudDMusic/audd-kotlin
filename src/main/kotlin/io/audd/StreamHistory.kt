@@ -15,7 +15,7 @@ internal const val REPORT_TIMEOUT_MILLIS = 150_000L
 
 private const val DAY_SECONDS = 86_400L
 
-/** One request can ask for at most 92 days. */
+/** One request can ask for at most 93 days. */
 private const val PART_SECONDS = 90 * DAY_SECONDS
 private const val HUNDRED_YEARS_SECONDS = 36_525 * DAY_SECONDS
 

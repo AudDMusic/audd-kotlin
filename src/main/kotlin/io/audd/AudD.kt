@@ -101,11 +101,11 @@ public class AudD(
     /**
      * Custom-catalog namespace.
      *
-     * **Custom-catalog upload is NOT music recognition.** It adds songs to your
-     * private fingerprint database. Use [recognize] / [recognizeEnterprise] for
+     * **This is NOT music recognition.** It manages the songs in your private
+     * fingerprint database. Use [recognize] / [recognizeEnterprise] for
      * recognition. See [CustomCatalog].
      */
-    public val customCatalog: CustomCatalog by lazy { CustomCatalog(http, criticalPolicy) }
+    public val customCatalog: CustomCatalog by lazy { CustomCatalog(http, criticalPolicy, readPolicy, mutatingPolicy) }
 
     /** Advanced namespace — lyrics search and a raw escape hatch. */
     public val advanced: Advanced by lazy { Advanced(http, recognitionPolicy) }

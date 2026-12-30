@@ -508,7 +508,7 @@ class StreamHistoryTest {
 
     @Test
     fun `an error of the API is the exception for its code`(): Unit = runBlocking {
-        val tooLong = "Getting stream plays failed: from `from_time` to `to_time` can be at most 92 days."
+        val tooLong = "Getting stream plays failed: from `from_time` to `to_time` can be at most 93 days."
         val error = apiError(612, tooLong)
         val api = FakeApi(error, error, error, error, apiError(613), apiError(904))
         val calls = listOf<suspend () -> Any>(

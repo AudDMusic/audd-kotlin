@@ -67,7 +67,7 @@ public open class AudDSubscriptionException(
     rawResponse: JsonElement? = null,
 ) : AudDApiException(errorCode, serverMessage, httpStatus, requestId, requestedParams, requestMethod, brandedMessage, rawResponse)
 
-/** 904 raised specifically from custom_catalog.* — overridden message clarifies the intent gap. */
+/** 904 / 905 raised specifically from custom_catalog.* — overridden message clarifies the intent gap. */
 public class AudDCustomCatalogAccessException(
     errorCode: Int,
     serverMessage: String,
@@ -89,7 +89,7 @@ public class AudDCustomCatalogAccessException(
 )
 
 private fun buildCustomCatalogMessage(serverMessage: String): String =
-    "Adding songs to your custom catalog requires enterprise access that isn't " +
+    "Using a custom catalog requires enterprise access that isn't " +
         "enabled on your account.\n\n" +
         "Note: the custom-catalog endpoint is for adding songs to your private " +
         "fingerprint database, not for music recognition. If you intended to " +
@@ -122,7 +122,10 @@ public class AudDInvalidAudioException(
     rawResponse: JsonElement? = null,
 ) : AudDApiException(errorCode, serverMessage, httpStatus, requestId, requestedParams, requestMethod, brandedMessage, rawResponse)
 
-/** 611 — per-stream daily rate limit (and HTTP 429); 613 — too many test callbacks. */
+/**
+ * 611 — per-stream daily rate limit (and HTTP 429); 613 — too many test callbacks;
+ * 614 — too many uploads to your custom catalog at the same time.
+ */
 public class AudDRateLimitException(
     errorCode: Int,
     serverMessage: String,
@@ -269,7 +272,7 @@ internal fun errorFromResponse(
             ctorArgs.errorCode, ctorArgs.serverMessage, ctorArgs.httpStatus, ctorArgs.requestId,
             ctorArgs.requestedParams, ctorArgs.requestMethod, ctorArgs.brandedMessage, ctorArgs.rawResponse,
         )
-        611, 613 -> AudDRateLimitException(
+        611, 613, 614 -> AudDRateLimitException(
             ctorArgs.errorCode, ctorArgs.serverMessage, ctorArgs.httpStatus, ctorArgs.requestId,
             ctorArgs.requestedParams, ctorArgs.requestMethod, ctorArgs.brandedMessage, ctorArgs.rawResponse,
         )

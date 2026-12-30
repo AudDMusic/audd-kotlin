@@ -33,7 +33,7 @@ class ResponseShapeTest {
 
     @Test
     fun `a result of another kind is no match`() {
-        for (result in listOf("[]", "\"x\"", "7", "true", "null", """[{"title":"T"}]""")) {
+        for (result in listOf("[]", "\"x\"", "7", "true", "null", """["T"]""", "[null]", "[[]]")) {
             assertNull(recognize("""{"status":"success","result":$result}"""), result)
         }
         for (result in listOf("{}", "\"x\"", "null", "[1,null,\"x\",[]]", """[{"songs":{}},{"songs":[1,null,"x"]}]""")) {

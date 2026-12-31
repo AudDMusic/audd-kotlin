@@ -242,7 +242,8 @@ public data class EnterpriseMatch(
      * Where this song plays in the uploaded file, in seconds: the chunk's
      * file-relative offset plus [startOffset] / [endOffset]. Computed by the
      * SDK from the enterprise chunk anchor — not a wire field. `null` when the
-     * chunk carried no parseable offset.
+     * chunk carried no parseable offset; [endSeconds] also when there is no
+     * [endOffset].
      */
     @Transient val startSeconds: Double? = null,
     @Transient val endSeconds: Double? = null,

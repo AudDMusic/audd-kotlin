@@ -79,9 +79,18 @@ class EnterpriseOffsetTest {
         """.trimIndent()
         val matches = decodeEnterprise(200, body, null, noOpDeprecation)
         assertEquals(1, matches.size)
-        // 01:30 = 90 s; missing start/end offsets count as 0.
+        // 01:30 = 90 s; a missing start offset counts as 0.
         assertEquals(90.0, matches[0].startSeconds!!, 1e-9)
-        assertEquals(90.0, matches[0].endSeconds!!, 1e-9)
+        assertNull(matches[0].endSeconds)
+    }
+
+    /** A match from a custom catalog can come without one. An end of 0 would be before the start. */
+    @Test
+    fun `without an end offset the end is unknown`() {
+        val body = """{"status":"success","result":[{"offset":"00:24","songs":[{"audio_id":7,"start_offset":1},{"audio_id":8,"start_offset":1,"end_offset":0}]}]}"""
+        val matches = decodeEnterprise(200, body, null) { }
+        assertEquals(listOf<Double?>(24.001, 24.001), matches.map { it.startSeconds })
+        assertEquals(listOf<Double?>(null, null), matches.map { it.endSeconds })
     }
 
     @Test

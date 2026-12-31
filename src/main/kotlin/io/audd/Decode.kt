@@ -365,7 +365,8 @@ internal fun decodeEnterprise(
                 val baseMillis = Math.round(base * 1000.0)
                 song.copy(
                     startSeconds = (baseMillis + (song.startOffset ?: 0.0)) / 1000.0,
-                    endSeconds = (baseMillis + (song.endOffset ?: 0.0)) / 1000.0,
+                    // Without an end offset, the end is unknown.
+                    endSeconds = song.endOffset?.takeIf { it != 0.0 }?.let { (baseMillis + it) / 1000.0 },
                 )
             } else {
                 song
